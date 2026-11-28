@@ -574,7 +574,7 @@ class CustomizationTests(unittest.TestCase):
         default = customization.from_config({})
         self.assertEqual(default["preset"], "andromic")
         self.assertEqual(default["theme"], "dark")
-        self.assertTrue(default["frosted_glass"])
+        self.assertNotIn("frosted_glass", default)
 
     def test_presets_save_export_import(self):
         cfg = {"theme": "light", "accent_color": "#3482FF"}
@@ -592,15 +592,15 @@ class CustomizationTests(unittest.TestCase):
         self.assertEqual(updated["font_scale"], 85)
         self.assertFalse(updated["animations"])
         self.assertEqual(updated["sidebar_position"], "right")
-        self.assertTrue(updated["frosted_glass"])
+        self.assertNotIn("frosted_glass", updated)
         self.assertNotIn("wallpaper_path", updated)
         self.assertEqual(cfg["theme"], "light")
 
-        glass = customization.save_customization(cfg, {
+        legacy = customization.save_customization(cfg, {
             "preset": "midnight", "theme": "dark", "accent_color": "#7AA2FF",
             "frosted_glass": False,
         })
-        self.assertFalse(glass["frosted_glass"])
+        self.assertNotIn("frosted_glass", legacy)
 
         text = customization.export_theme(updated)
         restored = customization.import_theme(text)

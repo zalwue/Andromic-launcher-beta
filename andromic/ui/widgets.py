@@ -4,7 +4,7 @@ from typing import Callable, Iterable, Optional
 from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import QPainterPath
 from PySide6.QtGui import QColor, QFontMetrics, QPainter
-from PySide6.QtWidgets import (QAbstractButton, QComboBox, QFrame, QGraphicsDropShadowEffect,
+from PySide6.QtWidgets import (QAbstractButton, QComboBox, QFrame, QGraphicsDropShadowEffect, QSizePolicy,
                                QHBoxLayout, QLabel, QLineEdit, QListView, QPushButton, QSlider,
                                QVBoxLayout, QWidget)
 
@@ -47,7 +47,7 @@ def hbox(spacing=8):
 
 
 class Card(QFrame):
-    """Rounded opaque surface; add children to `.lay`. Liquid Glass removed."""
+    """Rounded opaque surface; add children to `.lay`."""
 
     def __init__(self, margins=(20, 18, 20, 18), spacing=10, shadow=True):
         super().__init__()
@@ -71,16 +71,18 @@ class Button(QPushButton):
         self.kind, self.icon_name, self.anchor = kind, icon, anchor
         self.size, self.bold = size, bold
         self._hover = 0.0
-        self.setFixedHeight(height)
+        self._base_height = max(32, height)
+        self.setMinimumHeight(self._base_height)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._anim = _animation(self, self._set_hover, 140)
-        self.setMinimumWidth(self.sizeHint().width())
+        self.setMinimumWidth(max(64, self.sizeHint().width()))
+        self.setSizePolicy(QSizePolicy.Policy.MinimumExpanding, QSizePolicy.Policy.Fixed)
 
     def sizeHint(self) -> QSize:
         metrics = QFontMetrics(theme.font(self.size, self.bold))
         width = metrics.horizontalAdvance(self.text()) + 40 + (28 if self.icon_name else 0)
-        return QSize(width, self.height())
+        return QSize(width, self._base_height)
 
     def set_kind(self, kind: str) -> None:
         self.kind = kind
@@ -191,15 +193,23 @@ class ToggleRow(QWidget):
     def __init__(self, title: str, checked=False, hint=""):
         super().__init__()
         row = QHBoxLayout(self)
-        row.setContentsMargins(0, 2, 0, 2)
+        row.setContentsMargins(0, 4, 0, 4)
+        row.setSpacing(12)
         texts = QVBoxLayout()
-        texts.setSpacing(0)
-        texts.addWidget(label(title, 10))
+        texts.setSpacing(2)
+        texts.setSizeConstraint(QVBoxLayout.SizeConstraint.SetMinimumSize)
+        title_label = label(title, 10, wrap=True)
+        title_label.setMinimumWidth(0)
+        texts.addWidget(title_label)
         if hint:
-            texts.addWidget(label(hint, 9, muted=True))
+            hint_label = label(hint, 9, muted=True, wrap=True)
+            hint_label.setMinimumWidth(0)
+            texts.addWidget(hint_label)
         row.addLayout(texts, 1)
         self.switch = Switch(checked)
-        row.addWidget(self.switch)
+        row.addWidget(self.switch, 0, Qt.AlignmentFlag.AlignTop)
+        self.setMinimumHeight(36 if hint else 32)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
 
     def isChecked(self) -> bool:
         return self.switch.isChecked()
@@ -219,17 +229,21 @@ class SliderRow(QWidget):
         super().__init__()
         self.step, self.fmt = step, fmt
         row = QHBoxLayout(self)
-        row.setContentsMargins(0, 0, 0, 0)
+        row.setContentsMargins(0, 4, 0, 4)
         row.setSpacing(12)
+        row.setSizeConstraint(QHBoxLayout.SizeConstraint.SetMinimumSize)
         self.slider = QSlider(Qt.Orientation.Horizontal)
         self.slider.setRange(low // step, high // step)
         self.slider.setValue(round(value / step))
         self.slider.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.slider.setMinimumWidth(120)
         self.value_label = label(fmt(self.value()), 10, bold=True)
         self.value_label.setMinimumWidth(96)
         self.value_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         row.addWidget(self.slider, 1)
-        row.addWidget(self.value_label)
+        row.addWidget(self.value_label, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.setMinimumHeight(36)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.slider.valueChanged.connect(self._on_change)
 
     def value(self) -> int:
@@ -340,7 +354,6 @@ class Select(QComboBox):
         popup = view.window()
         popup.setWindowFlags(Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint
                              | Qt.WindowType.NoDropShadowWindowHint)
-        popup.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.set_values(values)
         if value:
             self.set_value(value)

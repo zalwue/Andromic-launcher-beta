@@ -335,12 +335,6 @@ RU = {
     "Search failed": "Ошибка поиска",
     "folder": "папка",
     "Enable / disable": "Включить / выключить",
-    # Stage 3 — Liquid Glass
-    "Frosted Glass": "Матовое стекло",
-    "Glass panel opacity": "Прозрачность панелей",
-    "Glass window opacity": "Прозрачность окна",
-    "Glass border opacity": "Прозрачность границ",
-    "Backdrop blur": "Размытие фона",
     "Background image (optional)": "Фоновое изображение (необязательно)",
     "Use background image": "Использовать фоновое изображение",
     "Path to image": "Путь к изображению",

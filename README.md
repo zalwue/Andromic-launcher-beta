@@ -33,7 +33,7 @@ Written in Python with a PySide6 (Qt) interface. Runs on Windows, Linux and macO
 - Customization presets: accent colour, density, corner radius, font scale, animations and background
 - Prism Launcher / MultiMC ZIP import and Modrinth `.mrpack` import (drag and drop supported)
 - GitHub Releases update checks at startup and one-click download for the current OS
-- Custom MIUIX / HyperOS accent colour (Liquid Glass)
+- Custom MIUIX / HyperOS accent colour; opaque, readable UI (no Liquid Glass)
 - Light and dark themes, English and Russian interface
 
 ## Run from source

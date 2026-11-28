@@ -19,7 +19,7 @@ from ..core.system import open_path
 from ..core import updater
 from ..core.versions import fetch_manifest, selectable_ids
 from ..i18n import set_language, tr as _
-from . import glass, theme
+from . import theme
 from .pages.console import ConsolePage
 from .pages.content import ContentPage
 from .pages.customization import CustomizationPage
@@ -125,18 +125,10 @@ class MainWindow(QMainWindow):
             layout.addWidget(self.stack, 1)
         self.root_widget = root
         self.setCentralWidget(root)
-        self._apply_glass()
+        self._apply_background()
 
-    def _apply_glass(self):
-        """Opaque window; optional background image. Liquid Glass removed."""
-        try:
-            self._glass_applied = glass.apply_system_backdrop(self, False)
-        except Exception:
-            self._glass_applied = False
-        try:
-            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, False)
-        except Exception:
-            pass
+    def _apply_background(self):
+        """Optional background image on an opaque root; no translucency."""
         root = self.root_widget
         if root is None:
             return
@@ -151,7 +143,7 @@ class MainWindow(QMainWindow):
 
     def showEvent(self, event):
         super().showEvent(event)
-        self._apply_glass()
+        self._apply_background()
 
     def show_page(self, key):
         app = self.app
@@ -174,16 +166,19 @@ class App:
         self.custom = customization.from_config(self.cfg)
         theme.set_theme(self.custom["theme"], self.custom["accent_color"], self.custom)
         # DPI / HiDPI: crisp text and scaling on Windows, Linux and macOS.
-        try:
-            QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)  # no-op on Qt6
-        except Exception:
-            pass
-        try:
-            QApplication.setHighDpiScaleFactorRoundingPolicy(
-                Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
-        except Exception:
-            pass
-        self.qt = QApplication.instance() or QApplication(sys.argv)
+        # Must run before constructing QApplication; skip if an app already exists.
+        self.qt = QApplication.instance()
+        if self.qt is None:
+            try:
+                QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)  # no-op on Qt6
+            except Exception:
+                pass
+            try:
+                QApplication.setHighDpiScaleFactorRoundingPolicy(
+                    Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
+            except Exception:
+                pass
+            self.qt = QApplication(sys.argv)
         self.qt.setApplicationName("Andromic")
         self.qt.setWindowIcon(_get_icon())
         self.qt.setFont(theme.init_fonts())

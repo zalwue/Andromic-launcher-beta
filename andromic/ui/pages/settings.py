@@ -24,23 +24,23 @@ class SettingsPage:
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         inner = QWidget()
         inner.setObjectName("scrollInner")
         scroll.setWidget(inner)
         root.addWidget(scroll, 1)
-        columns = QHBoxLayout(inner)
-        columns.setContentsMargins(0, 0, 14, 10)
-        columns.setSpacing(14)
-        left, right = QVBoxLayout(), QVBoxLayout()
-        for column in (left, right):
-            column.setSpacing(14)
-            columns.addLayout(column, 1)
+        # Single scrollable column: no two-column squeezing, clipping or
+        # button-on-button overlap at any window width / font scale.
+        content = QVBoxLayout(inner)
+        content.setContentsMargins(0, 0, 14, 10)
+        content.setSpacing(14)
+        content.setSizeConstraint(QVBoxLayout.SizeConstraint.SetMinimumSize)
 
-        def section(column, title):
+        def section(_column, title):
             card = Card()
-            card.lay.addWidget(label(title, 12, bold=True))
-            column.addWidget(card)
+            card.lay.addWidget(label(title, 12, bold=True, wrap=True))
+            content.addWidget(card)
             return card.lay
 
         def store(key):
@@ -53,7 +53,7 @@ class SettingsPage:
             layout.addWidget(label(text, 10, muted=True))
 
         max_ram = min(max(2048, (total_ram_mb() // 256) * 256), 65536)
-        perf = section(left, _("Performance"))
+        perf = section(None, _("Performance"))
         caption(perf, _("Allocated memory"))
         ram = SliderRow(1024, max_ram, 256, cfg["ram"], lambda v: f"{v} MB")
         ram.changed.connect(store("ram"))
@@ -67,14 +67,18 @@ class SettingsPage:
         fps.changed.connect(store("max_fps"))
         perf.addWidget(fps)
 
-        display = section(left, _("Display"))
+        display = section(None, _("Display"))
         size_row = QHBoxLayout()
+        size_row.setSpacing(8)
+        size_row.setSizeConstraint(QHBoxLayout.SizeConstraint.SetMinimumSize)
         width, height = Field(str(cfg["width"])), Field(str(cfg["height"]))
         width.textChanged.connect(store("width"))
         height.textChanged.connect(store("height"))
-        size_row.addWidget(width)
+        width.setMinimumWidth(72)
+        height.setMinimumWidth(72)
+        size_row.addWidget(width, 1)
         size_row.addWidget(label("×", 12, muted=True))
-        size_row.addWidget(height)
+        size_row.addWidget(height, 1)
         display.addLayout(size_row)
         caption(display, _("Graphics"))
         graphics = Select(["Fast", "Fancy", "Fabulous"], cfg["graphics"])
@@ -86,15 +90,17 @@ class SettingsPage:
             row.toggled.connect(store(key))
             display.addWidget(row)
 
-        java = section(right, "Java")
+        java = section(None, "Java")
         java.addWidget(label(_("Java 8, 17, 21 or 25 is chosen automatically for each version."),
                              9, muted=True, wrap=True))
         caption(java, _("Custom Java path (optional)"))
         path_row = QHBoxLayout()
+        path_row.setSpacing(8)
+        path_row.setSizeConstraint(QHBoxLayout.SizeConstraint.SetMinimumSize)
         self.java_path = Field(cfg["java_path"])
         self.java_path.textChanged.connect(store("java_path"))
         browse = Button("…", height=40)
-        browse.setFixedWidth(52)
+        browse.setMinimumWidth(52)
         browse.clicked.connect(lambda _c=False: self._browse_java())
         path_row.addWidget(self.java_path, 1)
         path_row.addWidget(browse)
@@ -107,7 +113,7 @@ class SettingsPage:
         flags.toggled.connect(store("optimize_jvm"))
         java.addWidget(flags)
 
-        launcher = section(right, _("Launcher"))
+        launcher = section(None, _("Launcher"))
         for key, text, hint in (
             ("fabric_api", _("Install Fabric API automatically"), _("For Fabric and Quilt instances")),
             ("auto_backup", _("Back up worlds before launch"), _("Keeps the last 5 archives")),
@@ -129,7 +135,7 @@ class SettingsPage:
         self.accent_button.clicked.connect(lambda _c=False: self._choose_accent())
         launcher.addWidget(self.accent_button, 0, Qt.AlignmentFlag.AlignLeft)
 
-        downloads = section(right, _("Downloads"))
+        downloads = section(None, _("Downloads"))
         downloads.addWidget(label(
             _("Parallel download threads for Minecraft, Java Runtime, libraries, "
               "assets, mods and modpacks."), 9, muted=True, wrap=True))
@@ -142,35 +148,39 @@ class SettingsPage:
         downloads.addWidget(self.download_mode, 0, Qt.AlignmentFlag.AlignLeft)
         caption(downloads, _("Manual thread count"))
         self.manual_row = QHBoxLayout()
+        self.manual_row.setSpacing(8)
+        self.manual_row.setSizeConstraint(QHBoxLayout.SizeConstraint.SetMinimumSize)
         self.manual_threads = QSpinBox()
         self.manual_threads.setRange(1, 32)
         self.manual_threads.setValue(int(cfg.get("download_threads_manual", 8)))
+        self.manual_threads.setMinimumWidth(88)
         self.manual_threads.valueChanged.connect(self._set_manual_threads)
         self.manual_row.addWidget(self.manual_threads, 0)
-        self.manual_row.addStretch()
+        self.manual_row.addStretch(1)
         downloads.addLayout(self.manual_row)
         self._update_manual_visibility()
         downloads.addWidget(label(
             _("Modes: Economy 2 · Balanced 4 · Fast 8 · Maximum 12 · Manual. "
               "Default: Fast."), 9, muted=True, wrap=True))
 
-        updates = section(right, _("Updates"))
+        updates = section(None, _("Updates"))
         updates.addWidget(label(_("Check GitHub Releases when Andromic starts."),
                                 9, muted=True, wrap=True))
         self.update_status = label(_("No update checked yet"), 9, muted=True, wrap=True)
         updates.addWidget(self.update_status)
         update_actions = QHBoxLayout()
+        update_actions.setSpacing(10)
+        update_actions.setSizeConstraint(QHBoxLayout.SizeConstraint.SetMinimumSize)
         self.check_update_button = Button(_("Check now"), "tonal", 38)
         self.check_update_button.clicked.connect(lambda _c=False: self._check_updates())
         self.download_update_button = Button(_("Download update"), "primary", 38)
         self.download_update_button.setEnabled(False)
         self.download_update_button.clicked.connect(lambda _c=False: self._download_update())
-        update_actions.addWidget(self.check_update_button)
-        update_actions.addWidget(self.download_update_button)
+        update_actions.addWidget(self.check_update_button, 1)
+        update_actions.addWidget(self.download_update_button, 1)
         updates.addLayout(update_actions)
         self.update_release = None
-        left.addStretch()
-        right.addStretch()
+        content.addStretch()
 
     def _choose_accent(self):
         current = QColor(self.app.cfg.get("accent_color", "#3482FF"))

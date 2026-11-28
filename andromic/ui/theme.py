@@ -2,8 +2,7 @@
 
 Stage 3: modern sans-serif typography (Inter preferred, then high-quality
 system sans), antialiasing, DPI scaling, no unnecessary text shadows/outlines,
-and a Liquid Glass layer with per-layer opacity independent of any background
-image.  Glass still works when no background image is enabled.
+opaque surfaces and no Liquid Glass / translucent backdrop.
 """
 from types import SimpleNamespace
 
@@ -46,20 +45,13 @@ density = "comfortable"
 corner_radius = 22
 font_scale = 100
 background = ""
-frosted_glass = False  # Liquid Glass removed in Stage 3 patch
-# Liquid Glass per-layer opacity (0..1) + backdrop blur radius (px).
-glass_window_opacity = 0.82
-glass_panel_opacity = 0.58
-glass_border_opacity = 0.55
-glass_blur_radius = 18
 background_image = ""
 use_background_image = False
 _font_family_override = ""
 
 
 def set_theme(name: str, accent: str = "", custom: dict = None) -> None:
-    global current, animations, density, corner_radius, font_scale, background, frosted_glass
-    global glass_window_opacity, glass_panel_opacity, glass_border_opacity, glass_blur_radius
+    global current, animations, density, corner_radius, font_scale, background
     global background_image, use_background_image, _font_family_override, _family
     custom = custom or {}
     current = name if name in PALETTES else "light"
@@ -90,22 +82,11 @@ def set_theme(name: str, accent: str = "", custom: dict = None) -> None:
     except (TypeError, ValueError):
         font_scale = 100
     background = ""
-    frosted_glass = False  # Liquid Glass disabled
     bg_candidate = QColor(str(custom.get("background") or "")) if custom.get("background") else QColor()
     if bg_candidate.isValid():
         background = bg_candidate.name(QColor.NameFormat.HexRgb)
         palette["bg"] = background
 
-    def _pct(key, default):
-        try:
-            return min(1.0, max(0.0, int(custom.get(key, default)) / 100.0))
-        except (TypeError, ValueError):
-            return default / 100.0
-
-    glass_window_opacity = 1.0
-    glass_panel_opacity = 1.0
-    glass_border_opacity = 1.0
-    glass_blur_radius = 0
     background_image = str(custom.get("background_image") or "").strip()
     use_background_image = bool(custom.get("use_background_image", False))
     _font_family_override = str(custom.get("font_family") or "").strip()
@@ -164,10 +145,6 @@ def mono(size: float = 10) -> QFont:
     f = QFont(_mono)
     f.setPointSizeF(float(size) * (font_scale / 100.0))
     return _quality(f)
-
-
-def _rgba(color: QColor, alpha: float) -> str:
-    return f"rgba({color.red()},{color.green()},{color.blue()},{max(0, min(255, round(alpha * 255)))})"
 
 
 def stylesheet() -> str:
@@ -235,7 +212,7 @@ QSlider::handle:horizontal {{ background: #FFFFFF; border: 2px solid {c.accent};
                               width: 14px; height: 14px; margin: -7px 0; border-radius: 9px; }}
 
 QScrollArea, QAbstractScrollArea {{ background: transparent; border: none; }}
-QScrollArea > QWidget {{ background: transparent; }}
+QScrollArea::viewport {{ background: transparent; }}
 #scrollInner, #navHolder {{ background: transparent; }}
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 4px 2px; }}
 QScrollBar::handle:vertical {{ background: {c.track}; border-radius: 3px; min-height: 30px; }}
@@ -250,4 +227,13 @@ QMessageBox QLabel {{ color: {c.text}; }}
 QMessageBox QPushButton {{ background: {c.field}; color: {c.text}; border: none;
     border-radius: 16px; padding: 8px 22px; min-width: 70px; }}
 QMessageBox QPushButton:hover {{ background: {c.field_hover}; }}
+QPushButton {{
+    background-color: {c.field}; color: {c.text}; border: 1px solid {c.border};
+    border-radius: 14px; min-height: 32px; padding: 6px 14px; min-width: 48px;
+}}
+QPushButton:hover {{ background-color: {c.field_hover}; }}
+QPushButton:pressed {{ background-color: {c.accent_soft}; color: {c.accent}; }}
+QPushButton:disabled {{ background-color: {c.field}; color: {c.muted}; border-color: {c.border}; }}
+QPushButton:focus {{ border: 1px solid {c.accent}; outline: none; }}
+QPushButton#primary {{ background-color: {c.accent}; color: {c.on_accent}; border-color: {c.accent}; }}
 """

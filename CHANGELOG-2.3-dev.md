@@ -22,10 +22,10 @@
 ## Typography
 - Modern sans (Inter preferred, then system sans); antialiasing; DPI/HiDPI scaling; no unnecessary text shadows/outlines; sensible sizes/weights
 
-## Liquid Glass
-- Real translucency + real backdrop blur for panels; per-layer opacity (window/panel/border) + blur radius
-- Native backdrop attempt (Windows 11 DWM / macOS / KDE X11) with clean fallback; honest capability reporting
-- Works independent of background image; optional background image; Frosted Glass toggle retained
+## Readable opaque UI
+- Liquid Glass removed: opaque QMainWindow/root/cards, no translucency or backdrop blur
+- Fixed Settings visibility and Customization overlap with scrollable single-column layouts and explicit minimum sizes
+- Optional background image retained; no frosted-glass toggle
 
 ## Mods
 - Richer Modrinth cards; detailed project view; install status; scrollable; no invented metadata
