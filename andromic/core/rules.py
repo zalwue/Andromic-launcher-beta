@@ -1,4 +1,7 @@
 """Evaluation of Mojang version-manifest rules and argument templates."""
+import platform
+import re
+
 from .system import ARCH, OS
 
 
@@ -15,6 +18,12 @@ def rules_ok(rules, features=None) -> bool:
                 match = False
             if "arch" in os_rule and os_rule["arch"] != ARCH:
                 match = False
+            if "version" in os_rule:
+                try:
+                    if not re.search(os_rule["version"], platform.version()):
+                        match = False
+                except re.error:
+                    pass
         feature_rule = rule.get("features")
         if feature_rule:
             for key, value in feature_rule.items():

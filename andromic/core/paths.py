@@ -163,3 +163,20 @@ def unique_path(path: Union[str, Path]) -> Path:
         if not alternative.exists():
             return alternative
         counter += 1
+
+
+def safe_path(base: Path, relative) -> Path:
+    """Resolve ``relative`` inside ``base`` and reject any path traversal or null bytes."""
+    rel_str = str(relative or "")
+    if "\x00" in rel_str:
+        raise ValueError("Path contains null byte")
+    base_abs = Path(os.path.abspath(str(base)))
+    rel_path = Path(rel_str)
+    if rel_path.is_absolute():
+        raise ValueError(f"Absolute path is not allowed: {rel_str}")
+    target = Path(os.path.abspath(str(base_abs / rel_path)))
+    try:
+        target.relative_to(base_abs)
+    except ValueError as exc:
+        raise ValueError(f"Path traversal blocked: {rel_str}") from exc
+    return target

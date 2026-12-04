@@ -1,4 +1,4 @@
-"""Application object and main window."""
+"""Application object and Modern Dark UI main window."""
 import sys
 import threading
 import traceback
@@ -6,11 +6,11 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QMainWindow,
+from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMainWindow,
                                QMessageBox, QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
 from .. import APP_NAME, __version__
-from ..core import customization, net
+from ..core import accounts, customization, net
 from ..core.config import load_config, save_config
 from ..core.instances import new_instance
 from ..core.paths import ROOT, ensure_dirs
@@ -20,6 +20,7 @@ from ..core import updater
 from ..core.versions import fetch_manifest, selectable_ids
 from ..i18n import set_language, tr as _
 from . import theme
+from .avatars import head_pixmap
 from .pages.console import ConsolePage
 from .pages.content import ContentPage
 from .pages.customization import CustomizationPage
@@ -32,14 +33,15 @@ from .pages.settings import SettingsPage
 from .pages.worlds import WorldsPage
 from .widgets import Button, label
 
-NAV = (("play", "Play", "play", PlayPage), ("content", "Content", "content", ContentPage),
+NAV = (("play", "Play", "play", PlayPage),
+       ("content", "Content", "content", ContentPage),
        ("servers", "Servers", "servers", ServersPage),
        ("profiles", "Profiles", "profiles", ProfilesPage),
        ("worlds", "Worlds", "worlds", WorldsPage),
        ("rooms", "Rooms", "rooms", RoomsPage),
+       ("diagnostics", "Diagnostics", "diagnostics", DiagnosticsPage),
        ("settings", "Settings", "settings", SettingsPage),
        ("customization", "Customization", "customization", CustomizationPage),
-       ("diagnostics", "Diagnostics", "diagnostics", DiagnosticsPage),
        ("console", "Console", "console", ConsolePage))
 
 
@@ -47,7 +49,6 @@ def _get_icon() -> QIcon:
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent.parent))
     icon_file = base / "assets" / "icon.png"
     return QIcon(str(icon_file)) if icon_file.exists() else QIcon()
-
 
 
 class Bridge(QObject):
@@ -69,24 +70,94 @@ class MainWindow(QMainWindow):
         self.app = app
         self.setWindowTitle(APP_NAME)
         self.setWindowIcon(_get_icon())
-        self.resize(1120, 760)
-        self.setMinimumSize(1000, 680)
+        self.resize(1160, 760)
+        self.setMinimumSize(980, 660)
+        self.root_widget = None
+
     def build(self):
         app = self.app
         root = QWidget()
         root.setObjectName("root")
-        layout = QHBoxLayout(root)
-        layout.setContentsMargins(20, 20, 20, 20)
-        layout.setSpacing(22)
+        outer = QVBoxLayout(root)
+        outer.setContentsMargins(14, 12, 14, 14)
+        outer.setSpacing(12)
 
-        side = QWidget()
-        side.setFixedWidth(210)
+        # ---- Top Header Bar ----
+        topbar = QFrame()
+        topbar.setObjectName("topbar")
+        topbar.setFixedHeight(48)
+        top_row = QHBoxLayout(topbar)
+        top_row.setContentsMargins(14, 6, 14, 6)
+        top_row.setSpacing(10)
+
+        brand = label("Andromic", 12, bold=True)
+        ver = label("3.0", 9, muted=True)
+        dot = QLabel("●")
+        dot.setFont(theme.font(8))
+        dot.setStyleSheet(f"color: {theme.colors.success}; background: transparent;")
+        help_btn = Button("?", "ghost", 28, size=10, bold=True)
+        help_btn.setFixedWidth(30)
+        help_btn.setToolTip(_("Diagnostics"))
+        help_btn.clicked.connect(lambda _c=False: app.show("diagnostics"))
+        top_row.addWidget(brand)
+        top_row.addWidget(ver)
+        top_row.addWidget(dot)
+        top_row.addWidget(help_btn)
+        top_row.addStretch(1)
+
+        # Active instance pill in center
+        inst_pill = QFrame()
+        inst_pill.setObjectName("pill")
+        inst_pill.setFixedHeight(34)
+        pill_row = QHBoxLayout(inst_pill)
+        pill_row.setContentsMargins(12, 3, 6, 3)
+        pill_row.setSpacing(8)
+        self.top_inst_label = label(_("No instance"), 10, bold=True)
+        self.top_inst_meta = label("", 9, muted=True)
+        top_play = Button("", "ghost", 26, icon="play")
+        top_play.setFixedWidth(30)
+        top_play.setToolTip(_("Play"))
+        top_play.clicked.connect(lambda _c=False: self._quick_play())
+        top_edit = Button("", "ghost", 26, icon="settings")
+        top_edit.setFixedWidth(30)
+        top_edit.setToolTip(_("Edit"))
+        top_edit.clicked.connect(lambda _c=False: self._quick_edit())
+        pill_row.addWidget(self.top_inst_label)
+        pill_row.addWidget(self.top_inst_meta)
+        pill_row.addWidget(top_play)
+        pill_row.addWidget(top_edit)
+        top_row.addWidget(inst_pill)
+        top_row.addStretch(1)
+
+        # User profile pill on right
+        prof_pill = QFrame()
+        prof_pill.setObjectName("pill")
+        prof_pill.setFixedHeight(34)
+        prof_row = QHBoxLayout(prof_pill)
+        prof_row.setContentsMargins(8, 3, 6, 3)
+        prof_row.setSpacing(8)
+        self.top_avatar = QLabel()
+        self.top_avatar.setFixedSize(22, 22)
+        self.top_nick = label("", 10, bold=True)
+        prof_btn = Button(_("Profiles"), "ghost", 26, size=9)
+        prof_btn.clicked.connect(lambda _c=False: app.show("profiles"))
+        prof_row.addWidget(self.top_avatar)
+        prof_row.addWidget(self.top_nick)
+        prof_row.addWidget(prof_btn)
+        top_row.addWidget(prof_pill)
+        outer.addWidget(topbar)
+
+        # ---- Main Body: Compact Sidebar + Page Stack ----
+        body = QHBoxLayout()
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(12)
+
+        side = QFrame()
+        side.setObjectName("sidebar")
+        side.setFixedWidth(196)
         column = QVBoxLayout(side)
-        column.setContentsMargins(0, 0, 0, 0)
+        column.setContentsMargins(10, 12, 10, 10)
         column.setSpacing(4)
-        column.addWidget(label("Andromic", 22, bold=True))
-        column.addWidget(label("Launcher", 10, muted=True))
-        column.addSpacing(18)
 
         nav_scroll = QScrollArea()
         nav_scroll.setWidgetResizable(True)
@@ -96,12 +167,12 @@ class MainWindow(QMainWindow):
         nav_holder = QWidget()
         nav_holder.setObjectName("navHolder")
         nav_column = QVBoxLayout(nav_holder)
-        nav_column.setContentsMargins(0, 0, 2, 0)
-        nav_column.setSpacing(4)
+        nav_column.setContentsMargins(0, 0, 0, 0)
+        nav_column.setSpacing(3)
         self.stack = QStackedWidget()
         app.pages, self.nav = {}, {}
         for key, title, icon, page_class in NAV:
-            button = Button(_(title), "nav", 44, icon=icon, size=11)
+            button = Button(_(title), "nav", 38, icon=icon, size=10)
             button.clicked.connect(lambda _c=False, k=key: app.show(k))
             nav_column.addWidget(button)
             self.nav[key] = button
@@ -111,21 +182,52 @@ class MainWindow(QMainWindow):
         nav_column.addStretch()
         nav_scroll.setWidget(nav_holder)
         column.addWidget(nav_scroll, 1)
-        folder = Button(_("Data folder"), "ghost", 36, anchor="left")
+
+        folder = Button(_("Data folder"), "ghost", 32, anchor="left", size=9)
         folder.clicked.connect(lambda _c=False: open_path(ROOT))
         column.addWidget(folder)
-        column.addWidget(label(f"v{__version__}", 9, muted=True))
+        ver_footer = label(f"v{__version__}", 8.5, muted=True)
+        ver_footer.setContentsMargins(10, 2, 0, 0)
+        column.addWidget(ver_footer)
 
         sidebar_position = app.custom.get("sidebar_position", "left")
         if sidebar_position == "right":
-            layout.addWidget(self.stack, 1)
-            layout.addWidget(side)
+            body.addWidget(self.stack, 1)
+            body.addWidget(side)
         else:
-            layout.addWidget(side)
-            layout.addWidget(self.stack, 1)
+            body.addWidget(side)
+            body.addWidget(self.stack, 1)
+
+        outer.addLayout(body, 1)
         self.root_widget = root
         self.setCentralWidget(root)
         self._apply_background()
+        self.refresh_header()
+
+    def _quick_play(self):
+        play = self.app.pages.get("play")
+        if play:
+            self.app.show("play")
+            play.start()
+
+    def _quick_edit(self):
+        play = self.app.pages.get("play")
+        if play:
+            play.edit_instance()
+
+    def refresh_header(self):
+        if not hasattr(self, "top_inst_label"):
+            return
+        inst = self.app.current_instance()
+        if inst:
+            self.top_inst_label.setText(inst["name"])
+            self.top_inst_meta.setText(f"{inst['mc']} · {inst['loader']}")
+        else:
+            self.top_inst_label.setText(_("No instance"))
+            self.top_inst_meta.setText("")
+        acc = self.app.current_account()
+        self.top_nick.setText(acc["nick"])
+        self.top_avatar.setPixmap(head_pixmap(accounts.skin_file(acc), 22))
 
     def _apply_background(self):
         """Optional background image on an opaque root; no translucency."""
@@ -152,6 +254,7 @@ class MainWindow(QMainWindow):
             button.set_kind("nav_active" if name == key else "nav")
         self.stack.setCurrentWidget(page.frame)
         page.refresh()
+        self.refresh_header()
 
     def closeEvent(self, event):
         self.app.save()
@@ -165,12 +268,10 @@ class App:
         set_language(self.cfg["lang"])
         self.custom = customization.from_config(self.cfg)
         theme.set_theme(self.custom["theme"], self.custom["accent_color"], self.custom)
-        # DPI / HiDPI: crisp text and scaling on Windows, Linux and macOS.
-        # Must run before constructing QApplication; skip if an app already exists.
         self.qt = QApplication.instance()
         if self.qt is None:
             try:
-                QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)  # no-op on Qt6
+                QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
             except Exception:
                 pass
             try:
@@ -313,6 +414,7 @@ class App:
     def refresh(self):
         for page in self.pages.values():
             page.refresh()
+        self.window.refresh_header()
 
     def rebuild(self):
         self.save()
@@ -332,4 +434,3 @@ def main():
     app = App()
     app.window.show()
     sys.exit(app.qt.exec())
-          

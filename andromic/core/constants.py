@@ -1,5 +1,7 @@
-MIN_VERSION = "1.16.5"
+MIN_VERSION = "1.8.9"
 LOADERS = ("Vanilla", "Fabric", "Quilt", "Forge", "NeoForge", "OptiFine")
+VERSION_CHANNELS = ("stable", "snapshots", "pre_release", "experimental", "all")
+CUSTOM_TEST_VERSIONS = ("27.0",)
 
 MANIFEST_URL = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 RUNTIME_URL = ("https://launchermeta.mojang.com/v1/products/java-runtime/"
@@ -17,3 +19,17 @@ MODRINTH_API = "https://api.modrinth.com/v2"
 MOJANG_PROFILE_API = "https://api.mojang.com/users/profiles/minecraft/"
 MOJANG_SESSION_API = "https://sessionserver.mojang.com/session/minecraft/profile/"
 OPTIFINE_DOWNLOADS = "https://optifine.net/downloads"
+
+OFFICIAL_DOMAINS = (
+    "mojang.com",
+    "minecraft.net",
+    "fabricmc.net",
+    "quiltmc.org",
+    "minecraftforge.net",
+    "neoforged.net",
+    "adoptium.net",
+    "modrinth.com",
+    "ely.by",
+    "github.com",
+    "githubusercontent.com",
+)

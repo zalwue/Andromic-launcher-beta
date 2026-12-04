@@ -102,10 +102,9 @@ class GameLauncher:
 
         classpath, native_archives = install_libraries(version, rep)
         natives_dir = extract_natives(native_archives, version_id)
-        rep.status("Checking assets")
-        asset_index = install_assets(version, rep)
-
         game_dir = instance_dir(inst)
+        rep.status("Checking assets")
+        asset_index = install_assets(version, rep, game_dir=game_dir)
         self._prepare_instance(settings, inst, account, game_dir)
 
         root = version["_root"]
@@ -130,7 +129,7 @@ class GameLauncher:
         self.log_tail.clear()
         proc = subprocess.Popen(
             command, cwd=str(game_dir), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, encoding="utf-8", errors="replace", creationflags=POPEN_FLAGS)
+            text=True, encoding="utf-8", errors="replace", shell=False, creationflags=POPEN_FLAGS)
         for line in proc.stdout:
             line = line.rstrip()
             self.log_tail.append(line)

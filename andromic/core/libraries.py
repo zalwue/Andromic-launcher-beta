@@ -5,7 +5,7 @@ from typing import List, NamedTuple, Optional
 
 from .constants import LIBRARIES_URL
 from .net import download_many
-from .paths import LIBRARIES, NATIVES
+from .paths import LIBRARIES, NATIVES, safe_path
 from .reporter import Reporter
 from .rules import rules_ok
 from .system import NATIVE_BITS, NATIVE_EXTS, OS
@@ -43,7 +43,7 @@ def lib_files(lib: dict) -> List[LibFile]:
     if downloads:
         artifact = downloads.get("artifact")
         if artifact and artifact.get("path"):
-            files.append(LibFile(artifact.get("url"), LIBRARIES / artifact["path"],
+            files.append(LibFile(artifact.get("url"), safe_path(LIBRARIES, artifact["path"]),
                                  artifact.get("sha1"), artifact.get("size"), False))
         natives = lib.get("natives")
         classifier = natives.get(OS) if natives else None
@@ -51,14 +51,14 @@ def lib_files(lib: dict) -> List[LibFile]:
             classifier = classifier.replace("${arch}", NATIVE_BITS)
             entry = downloads.get("classifiers", {}).get(classifier)
             if entry:
-                files.append(LibFile(entry.get("url"), LIBRARIES / entry["path"],
+                files.append(LibFile(entry.get("url"), safe_path(LIBRARIES, entry["path"]),
                                      entry.get("sha1"), entry.get("size"), True))
     else:
         base = lib.get("url", LIBRARIES_URL)
         if not base.endswith("/"):
             base += "/"
         rel = maven_path(lib["name"])
-        files.append(LibFile(base + rel, LIBRARIES / rel, None, None, False))
+        files.append(LibFile(base + rel, safe_path(LIBRARIES, rel), None, None, False))
     return files
 
 
@@ -89,7 +89,7 @@ def extract_natives(archives, version_id: str) -> Path:
                 for name in z.namelist():
                     if name.startswith("META-INF") or not name.endswith(NATIVE_EXTS):
                         continue
-                    out = target / Path(name).name
+                    out = safe_path(target, Path(name).name)
                     if not out.exists():
                         out.write_bytes(z.read(name))
         except (zipfile.BadZipFile, OSError):

@@ -1,6 +1,9 @@
-"""Construction of the Java command line used to start the game."""
+"""Construction of the Java command line with argument sanitization."""
 from __future__ import annotations
 
+import os
+import re
+import shlex
 import sys
 from pathlib import Path
 from typing import Iterable, List, Optional
@@ -20,14 +23,48 @@ _G1_FLAGS = [
     "-XX:+UseStringDeduplication",
 ]
 
+_FORBIDDEN_JVM_PREFIXES = (
+    "-xx:onoutofmemoryerror",
+    "-xx:onerror",
+    "-xx:onuncaughtexception",
+    "-javaagent:",
+    "-agentpath:",
+    "-agentlib:",
+    "-xrun",
+)
+_SHELL_META_RE = re.compile(r"[\x00\r\n;`]|&&|\|\||\$\(")
 
-def _as_args(value) -> List[str]:
-    """Normalise a list/string of extra arguments into a list of strings."""
+
+def safe_command_path(path) -> str:
+    """Normalize a path for argv execution without control chars or null bytes."""
+    text = str(path or "")
+    if _SHELL_META_RE.search(text):
+        raise ValueError("Unsafe characters in path")
+    return os.path.abspath(text)
+
+
+def sanitize_jvm_args(value) -> List[str]:
+    """Parse and sanitize user-supplied JVM flags against command/agent injection."""
     if not value:
         return []
     if isinstance(value, str):
-        return value.split()
-    return [str(item) for item in value]
+        if _SHELL_META_RE.search(value):
+            raise ValueError("Unsafe characters in JVM arguments")
+        tokens = shlex.split(value, posix=(OS != "windows"))
+    else:
+        tokens = [str(item) for item in value]
+    cleaned: List[str] = []
+    for token in tokens:
+        text = str(token).strip()
+        if not text:
+            continue
+        if _SHELL_META_RE.search(text):
+            raise ValueError(f"Unsafe JVM argument rejected: {text}")
+        lower = text.lower()
+        if any(lower.startswith(prefix) for prefix in _FORBIDDEN_JVM_PREFIXES):
+            raise ValueError(f"Dangerous JVM flag rejected: {text}")
+        cleaned.append(text)
+    return cleaned
 
 
 def _dedupe(items: Iterable[str]) -> List[str]:
@@ -87,6 +124,10 @@ def build_command(version: dict, version_id: str, java: str, settings: dict, nic
     if "arguments" in version:
         jvm = expand_args(version["arguments"].get("jvm", []), features, mapping)
         game = expand_args(version["arguments"].get("game", []), features, mapping)
+        if not any(arg == "-cp" or arg == "-classpath" for arg in jvm):
+            jvm.extend(["-cp", classpath_str])
+        if not any(arg.startswith("-Djava.library.path=") for arg in jvm):
+            jvm.insert(0, f"-Djava.library.path={natives_dir}")
     else:
         jvm = [f"-Djava.library.path={natives_dir}", "-cp", classpath_str]
         game = expand_args(version.get("minecraftArguments", "").split(), features, mapping)
@@ -94,29 +135,28 @@ def build_command(version: dict, version_id: str, java: str, settings: dict, nic
     if is_ely:
         if not authlib_injector:
             raise ValueError("Для аккаунта Ely.by не указан authlib-injector.")
-        jvm.insert(0, f"-javaagent:{authlib_injector}=ely.by")
+        jvm.insert(0, f"-javaagent:{safe_command_path(authlib_injector)}=ely.by")
 
     if settings.get("fullscreen"):
         game.append("--fullscreen")
     else:
         game += ["--width", width, "--height", height]
     if server and not supports_quick_play:
-        # IPv6 addresses without brackets are ambiguous; keep the host intact
-        # and fall back to the default port in that case.  Strictly-validated
-        # saved servers are ``host:port`` / ``[ipv6]:port``.
         try:
             host, port = servers_validate_address(server)
         except ValueError:
+            if _SHELL_META_RE.search(str(server)):
+                raise ValueError("Unsafe characters in server address")
             host, port = server, 25565
         game += ["--server", host, "--port", str(port or 25565)]
 
     memory = [f"-Xmx{settings.get('ram', 4096)}M",
               f"-Xms{min(int(settings.get('ram', 4096)), 1024)}M"]
     tuning = list(_G1_FLAGS) if settings.get("optimize_jvm") else []
-    user_args = _as_args(settings.get("jvm_args", ""))
+    user_args = sanitize_jvm_args(settings.get("jvm_args", ""))
+    trusted_extra = [str(a) for a in (extra_jvm or ()) if str(a)]
     platform_args: List[str] = ["-Dfile.encoding=UTF-8"]
     if OS == "osx":
-        # GLFW/LWJGL needs the JVM on macOS's first thread.
         if "-XstartOnFirstThread" not in user_args and "-XstartOnFirstThread" not in jvm:
             platform_args.append("-XstartOnFirstThread")
         platform_args.append("-Xdock:name=Minecraft")
@@ -126,5 +166,5 @@ def build_command(version: dict, version_id: str, java: str, settings: dict, nic
         dock_icon = resource_root / "assets" / "icon.png"
         if dock_icon.is_file():
             platform_args.append(f"-Xdock:icon={dock_icon}")
-    return [java, *memory, *tuning, *user_args, *_as_args(extra_jvm), *platform_args,
+    return [str(java), *memory, *tuning, *user_args, *trusted_extra, *platform_args,
             *jvm, version["mainClass"], *game]

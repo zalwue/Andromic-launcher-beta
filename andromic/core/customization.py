@@ -16,7 +16,7 @@ PRESETS: Dict[str, Dict[str, Any]] = {
     "andromic": {
         "label": "Andromic", "theme": "dark", "accent_color": "#6AA8FF",
         "density": "comfortable", "animations": True, "background": "",
-        "corner_radius": 20, "font_scale": 100, "sidebar_position": "left",
+        "corner_radius": 12, "font_scale": 100, "sidebar_position": "left",
     },
     "hyperos": {
         "label": "HyperOS", "theme": "light", "accent_color": "#3482FF",
@@ -103,6 +103,8 @@ def normalize_customization(data: Optional[dict]) -> Dict[str, Any]:
         merged.pop(key, None)
     # Ignore legacy wallpaper settings from older 2.2 development builds.
     merged.pop("wallpaper_path", None)
+    for sensitive in ("accessToken", "clientToken", "password", "secret", "token", "auth"):
+        merged.pop(sensitive, None)
     return merged
 
 

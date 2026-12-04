@@ -1,4 +1,20 @@
-"""Carries log, status, progress and download callbacks so the core stays UI-agnostic."""
+"""Carries log, status, progress and download callbacks with secret masking."""
+import re
+
+_TOKEN_PATTERNS = (
+    (re.compile(r'(--accessToken\s+)([^\s"\']+)', re.IGNORECASE), r"\1***"),
+    (re.compile(r'("(?:accessToken|clientToken|password|totp|secret)"\s*:\s*")([^"]+)(")', re.IGNORECASE), r"\1***\3"),
+    (re.compile(r'(Bearer\s+)([A-Za-z0-9._\-]+)', re.IGNORECASE), r"\1***"),
+    (re.compile(r'(eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{6,})'), "***"),
+)
+
+
+def mask_secrets(message: str) -> str:
+    """Mask access tokens, passwords and JWTs before writing to logs."""
+    text = str(message or "")
+    for pattern, replacement in _TOKEN_PATTERNS:
+        text = pattern.sub(replacement, text)
+    return text
 
 
 class Reporter:
@@ -12,11 +28,11 @@ class Reporter:
 
     def log(self, message: str) -> None:
         if self._log:
-            self._log(message)
+            self._log(mask_secrets(message))
 
     def status(self, message: str) -> None:
         if self._status:
-            self._status(message)
+            self._status(mask_secrets(message))
 
     def progress(self, done: int, total: int, label: str = "") -> None:
         if self._progress:

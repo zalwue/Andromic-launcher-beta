@@ -52,7 +52,7 @@ class CustomizationPage:
         accent_row = QHBoxLayout()
         accent_row.setSpacing(8)
         accent_row.setSizeConstraint(QHBoxLayout.SizeConstraint.SetMinimumSize)
-        self.accent = Field("#3482FF")
+        self.accent = Field("#6AA8FF")
         self.accent.setMinimumWidth(96)
         self.accent_button = Button(_("Choose accent colour"), "tonal", 36)
         self.accent_button.clicked.connect(lambda _c=False: self._choose_accent())
@@ -111,7 +111,7 @@ class CustomizationPage:
         self.use_background_image = ToggleRow(_("Use background image"), False)
         options.lay.addWidget(self.use_background_image)
         options.lay.addWidget(label(_("Corner radius"), 10, muted=True))
-        self.radius = SliderRow(8, 32, 2, 22, lambda value: f"{value} px")
+        self.radius = SliderRow(8, 32, 2, 12, lambda value: f"{value} px")
         options.lay.addWidget(self.radius)
         options.lay.addWidget(label(_("Font scale"), 10, muted=True))
         self.font_scale = SliderRow(85, 125, 5, 100, lambda value: f"{value}%")
@@ -189,7 +189,7 @@ class CustomizationPage:
             self.background_image.setText(path)
 
     def _choose_background(self):
-        current = QColor(self.background.text() or "#F2F4F7")
+        current = QColor(self.background.text() or "#0D0E11")
         color = QColorDialog.getColor(current, self.frame, _("Choose background colour"))
         if color.isValid():
             self.background.setText(color.name(QColor.NameFormat.HexRgb).upper())

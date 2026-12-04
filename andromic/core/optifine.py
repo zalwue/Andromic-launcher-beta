@@ -43,7 +43,7 @@ def install(jar_path: str, manifest: list, java_override: str, rep: Reporter) ->
     result = subprocess.run(
         [java, "-cp", str(jar), "optifine.Patcher",
          str(VERSIONS / mc / f"{mc}.jar"), str(jar), str(patched)],
-        capture_output=True, text=True, creationflags=POPEN_FLAGS)
+        capture_output=True, text=True, shell=False, creationflags=POPEN_FLAGS)
     rep.log((result.stdout or "") + (result.stderr or ""))
     if result.returncode != 0 or not patched.exists():
         raise RuntimeError("OptiFine patching failed; see the console for details")

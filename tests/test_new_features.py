@@ -684,7 +684,7 @@ class PackagingTests(unittest.TestCase):
         version = (root / "andromic" / "__init__.py").read_text("utf-8")
         self.assertIn("PySide6==6.9.3", requirements)
         self.assertIn('dependencies = ["PySide6==6.9.3"]', project)
-        self.assertIn('2.3.0.dev0', version)
+        self.assertIn('3.0.0.dev0', version)
         smoke = root / "tools" / "qt_cpu_smoke.py"
         self.assertTrue(smoke.is_file())
         py_compile.compile(str(smoke), doraise=True)

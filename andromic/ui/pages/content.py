@@ -21,7 +21,7 @@ from ...core.net import download
 from ...core.paths import DOWNLOADS
 from ...core.system import open_path
 from ...i18n import tr as _
-from ..widgets import Button, Card, Field, Segmented, label, page_title
+from ..widgets import Button, Card, Field, Segmented, badge, label, page_title
 
 KINDS = (("mod", "Mods"), ("resourcepack", "Resource packs"),
          ("shader", "Shaders"), ("modpack", "Modpacks"))
@@ -54,7 +54,7 @@ class ModCard(QWidget):
         title_row.setSpacing(8)
         self.title = label(hit.get("title") or "", 12, bold=True)
         title_row.addWidget(self.title, 1)
-        self.source = label(SOURCE, 9, muted=True)
+        self.source = badge(SOURCE, "neutral")
         title_row.addWidget(self.source, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         texts.addLayout(title_row)
 

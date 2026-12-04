@@ -1,4 +1,4 @@
-"""Modal dialogs."""
+"""Modal dialogs with Modern Dark UI and version channel filtering."""
 import webbrowser
 
 from PySide6.QtCore import QSize, Qt, QUrl
@@ -7,18 +7,28 @@ from PySide6.QtWidgets import (QDialog, QFileDialog, QHBoxLayout, QListWidget,
                                QListWidgetItem, QVBoxLayout, QWidget)
 
 from ..core import optifine
-from ..core.constants import LOADERS, OPTIFINE_DOWNLOADS
+from ..core.constants import CUSTOM_TEST_VERSIONS, LOADERS, OPTIFINE_DOWNLOADS
 from ..core.instances import instance_dir, new_instance, unique_name
+from ..core.loaders import loader_versions
 from ..core.screenshots import list_screenshots, screenshot_dir
 from ..core.system import open_path
-from ..core.loaders import loader_versions
-from ..core.versions import selectable_ids
+from ..core.versions import is_custom_test_version, is_official_version, selectable_ids
 from ..i18n import tr as _
-from .widgets import Button, Field, Select, ToggleRow, label
+from . import theme
+from .widgets import Button, Field, Select, badge, label
+
+
+_CHANNEL_ITEMS = (
+    ("stable", "Stable"),
+    ("snapshots", "Snapshots"),
+    ("pre_release", "Pre-release"),
+    ("experimental", "Experimental"),
+    ("all", "All Versions"),
+)
 
 
 class InstanceDialog(QDialog):
-    """Create or edit an instance."""
+    """Create or edit an instance with version channel and real loader filtering."""
 
     def __init__(self, app, instance, on_saved):
         super().__init__(app.window)
@@ -26,30 +36,51 @@ class InstanceDialog(QDialog):
         self._alive = True
         self.setWindowTitle(_("Edit instance") if instance else _("New instance"))
         self.setModal(True)
-        self.setFixedSize(500, 640)
+        self.setFixedSize(520, 680)
         self.finished.connect(lambda _code: setattr(self, "_alive", False))
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(28, 24, 28, 24)
-        root.setSpacing(6)
+        root.setContentsMargins(24, 20, 24, 20)
+        root.setSpacing(8)
 
         self.name = Field(instance["name"] if instance else _("New instance"))
+        self.channel = Select([_(title) for _key, title in _CHANNEL_ITEMS], _( "Stable"))
         self.mc = Select()
-        self.snapshots = ToggleRow(_("Show snapshots"))
         self.loader = Select(LOADERS, instance["loader"] if instance else "Vanilla")
         self.lv = Select()
         self.server = Field(instance.get("server", "") if instance else "")
         self._initial_mc = instance["mc"] if instance else ""
         self._initial_lv = instance["lv"] if instance else ""
+        self._test_suffix = f" ({_('User test configuration (not official)')})"
 
-        for caption, widget in ((_("Name"), self.name), (_("Minecraft version"), self.mc)):
-            root.addWidget(label(caption, 10, muted=True))
-            root.addWidget(widget)
-        root.addWidget(self.snapshots)
-        root.addSpacing(6)
-        root.addWidget(label(_("Mod loader"), 10, muted=True))
+        root.addWidget(label(_("Name"), theme.TYPE_BODY, muted=True))
+        root.addWidget(self.name)
+
+        ver_row = QHBoxLayout()
+        ver_row.setSpacing(8)
+        ch_col = QVBoxLayout()
+        ch_col.setSpacing(4)
+        ch_col.addWidget(label(_("Version channel"), theme.TYPE_CAPTION, muted=True))
+        ch_col.addWidget(self.channel)
+        mc_col = QVBoxLayout()
+        mc_col.setSpacing(4)
+        mc_col.addWidget(label(_("Minecraft version"), theme.TYPE_CAPTION, muted=True))
+        mc_col.addWidget(self.mc)
+        ver_row.addLayout(ch_col, 1)
+        ver_row.addLayout(mc_col, 1)
+        root.addLayout(ver_row)
+
+        self.exp_warning = badge(
+            _("Experimental versions may be unstable or incomplete. Continue?"), "warning"
+        )
+        self.exp_warning.setWordWrap(True)
+        self.exp_warning.setVisible(False)
+        root.addWidget(self.exp_warning)
+
+        root.addSpacing(4)
+        root.addWidget(label(_("Mod loader"), theme.TYPE_BODY, muted=True))
         root.addWidget(self.loader)
-        self.lv_label = label(_("Loader version"), 10, muted=True)
+        self.lv_label = label(_("Loader version"), theme.TYPE_BODY, muted=True)
         root.addWidget(self.lv_label)
         root.addWidget(self.lv)
 
@@ -61,21 +92,21 @@ class InstanceDialog(QDialog):
         row.addStretch()
         root.addWidget(self.optifine_row)
 
-        root.addSpacing(6)
-        root.addWidget(label(_("Auto-join server (optional)"), 10, muted=True))
+        root.addSpacing(4)
+        root.addWidget(label(_("Auto-join server (optional)"), theme.TYPE_BODY, muted=True))
         root.addWidget(self.server)
         root.addStretch()
 
         buttons = QHBoxLayout()
         buttons.addStretch()
-        buttons.addWidget(self._button(_("Cancel"), self.reject, height=42))
-        save = Button(_("Save"), "primary", 42)
+        buttons.addWidget(self._button(_("Cancel"), self.reject, height=38))
+        save = Button(_("Save"), "primary", 38)
         save.clicked.connect(self._save)
         buttons.addWidget(save)
         root.addLayout(buttons)
 
-        self.snapshots.toggled.connect(lambda _on: self._fill_versions())
-        self.mc.picked.connect(lambda _v: self._refresh_loader())
+        self.channel.picked.connect(lambda _v: self._fill_versions())
+        self.mc.picked.connect(lambda _v: self._on_mc_picked())
         self.loader.picked.connect(lambda _v: self._refresh_loader())
         self._fill_versions(first=True)
 
@@ -85,18 +116,42 @@ class InstanceDialog(QDialog):
         button.clicked.connect(lambda: callback())
         return button
 
+    def _channel_key(self) -> str:
+        idx = self.channel.currentIndex()
+        if 0 <= idx < len(_CHANNEL_ITEMS):
+            return _CHANNEL_ITEMS[idx][0]
+        return "stable"
+
+    def _clean_mc(self, display_val: str) -> str:
+        if display_val.endswith(self._test_suffix):
+            return display_val[: -len(self._test_suffix)]
+        return display_val
+
     def _fill_versions(self, first=False):
-        ids = selectable_ids(self.app.manifest, self.snapshots.isChecked())
+        ch = self._channel_key()
+        ids = selectable_ids(self.app.manifest, channel=ch)
+        if ch == "experimental":
+            for test_ver in CUSTOM_TEST_VERSIONS:
+                if not is_official_version(test_ver, self.app.manifest):
+                    ids.append(f"{test_ver}{self._test_suffix}")
         if first and self._initial_mc and self._initial_mc not in ids:
             ids.append(self._initial_mc)
         current = self.mc.value() or self._initial_mc
         self.mc.set_values(ids)
         if current in ids:
             self.mc.set_value(current)
+        self._on_mc_picked()
+
+    def _on_mc_picked(self):
+        ch = self._channel_key()
+        mc = self._clean_mc(self.mc.value())
+        is_test = is_custom_test_version(mc, self.app.manifest)
+        self.exp_warning.setVisible(ch == "experimental" or is_test)
         self._refresh_loader()
 
     def _refresh_loader(self):
-        loader, mc = self.loader.value(), self.mc.value()
+        loader = self.loader.value()
+        mc = self._clean_mc(self.mc.value())
         self.optifine_row.setVisible(loader == "OptiFine")
         show_version = loader != "Vanilla" and bool(mc)
         self.lv.setVisible(show_version)
@@ -105,6 +160,9 @@ class InstanceDialog(QDialog):
             return
         if loader == "OptiFine":
             self._set_lv(loader, mc, optifine.installed_versions(mc))
+            return
+        if is_custom_test_version(mc, self.app.manifest):
+            self._set_lv(loader, mc, [])
             return
         self.lv.set_values([_("Loading…")])
 
@@ -116,7 +174,7 @@ class InstanceDialog(QDialog):
         self.app.run_async(job, lambda versions: self._set_lv(loader, mc, versions))
 
     def _set_lv(self, loader, mc, versions):
-        if not self._alive or (loader, mc) != (self.loader.value(), self.mc.value()):
+        if not self._alive or (loader, mc) != (self.loader.value(), self._clean_mc(self.mc.value())):
             return
         wanted = self._initial_lv if self._initial_lv in versions else ""
         self.lv.set_values(versions or [_("None available")])
@@ -140,9 +198,14 @@ class InstanceDialog(QDialog):
 
     def _save(self):
         name = self.name.text().strip()
-        loader, mc, lv = self.loader.value(), self.mc.value(), self.lv.value()
+        loader = self.loader.value()
+        mc = self._clean_mc(self.mc.value())
+        lv = self.lv.value()
         if not name or not mc:
             return
+        if self._channel_key() == "experimental" or is_custom_test_version(mc, self.app.manifest):
+            if not self.app.ask(_("Experimental versions may be unstable or incomplete. Continue?")):
+                return
         if loader != "Vanilla" and (not lv or lv in (_("Loading…"), _("None available"))):
             self.app.info(_("Choose a loader version"))
             return
@@ -182,13 +245,13 @@ class ScreenshotsDialog(QDialog):
         self.gallery.itemDoubleClicked.connect(lambda _item: self._open_selected())
         root.addWidget(self.gallery, 1)
         actions = QHBoxLayout()
-        self.count = label("", 9, muted=True)
+        self.count = label("", theme.TYPE_CAPTION, muted=True)
         actions.addWidget(self.count)
         actions.addStretch()
-        refresh = Button(_("Refresh"), "tonal", 38)
-        folder = Button(_("Open screenshots folder"), "tonal", 38)
-        open_button = Button(_("Open selected"), "primary", 38)
-        close = Button(_("Close"), height=38)
+        refresh = Button(_("Refresh"), "tonal", 36)
+        folder = Button(_("Open screenshots folder"), "tonal", 36)
+        open_button = Button(_("Open selected"), "primary", 36)
+        close = Button(_("Close"), height=36)
         refresh.clicked.connect(lambda _c=False: self.refresh())
         folder.clicked.connect(lambda _c=False: self._open_folder())
         open_button.clicked.connect(lambda _c=False: self._open_selected())

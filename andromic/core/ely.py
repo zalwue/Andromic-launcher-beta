@@ -10,7 +10,8 @@ import zipfile
 from pathlib import Path
 from typing import Optional
 
-from .net import download, HEADERS, post_json
+from .constants import OFFICIAL_DOMAINS
+from .net import download, HEADERS, post_json, strict_ssl_context, validate_url
 from .paths import AUTHLIB_INJECTOR
 
 AUTH_BASE = "https://authserver.ely.by"
@@ -33,7 +34,7 @@ class ElyAuthError(RuntimeError):
 
 def _post(url: str, payload: dict) -> dict:
     try:
-        return post_json(url, payload)
+        return post_json(url, payload, allowed_domains=OFFICIAL_DOMAINS)
     except urllib.error.HTTPError as exc:
         raw = exc.read()
         try:
@@ -113,7 +114,8 @@ def ensure_authlib_injector(target: Optional[Path] = None) -> Path:
         headers={**HEADERS, "Accept": "application/vnd.github+json"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
+        validate_url(GITHUB_RELEASE_API, allow_local=False, allowed_domains=OFFICIAL_DOMAINS)
+        with urllib.request.urlopen(request, timeout=30, context=strict_ssl_context()) as response:
             release = json.loads(response.read().decode("utf-8"))
     except Exception as exc:
         raise RuntimeError(f"Не удалось получить список релизов authlib-injector: {exc}") from None
@@ -130,7 +132,7 @@ def ensure_authlib_injector(target: Optional[Path] = None) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     # Streaming .part download + SHA-256 verify + atomic replace (never fully in RAM).
     try:
-        download(asset["browser_download_url"], target, sha256=sha256, timeout=90)
+        download(asset["browser_download_url"], target, sha256=sha256, timeout=90, allowed_domains=OFFICIAL_DOMAINS)
     except Exception as exc:
         target.unlink(missing_ok=True)
         raise RuntimeError(f"Не удалось скачать authlib-injector: {exc}") from None

@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Optional
 
 from .. import __version__
+from .constants import OFFICIAL_DOMAINS
+from .net import strict_ssl_context, validate_url
 from .paths import DOWNLOADS
 from .system import OS
 
@@ -62,7 +64,8 @@ def check_latest_release() -> Optional[dict]:
         "User-Agent": USER_AGENT,
     })
     try:
-        with urllib.request.urlopen(request, timeout=12) as response:
+        validate_url(API_URL, allow_local=False, allowed_domains=OFFICIAL_DOMAINS)
+        with urllib.request.urlopen(request, timeout=12, context=strict_ssl_context()) as response:
             release = json.loads(response.read(2 * 1024 * 1024).decode("utf-8"))
     except urllib.error.HTTPError as exc:
         raise RuntimeError(f"GitHub Releases returned HTTP {exc.code}") from exc
@@ -95,6 +98,6 @@ def download_update(release: dict, progress=None) -> Path:
     from .net import download
     size = asset.get("size") if isinstance(asset.get("size"), int) else None
     # Streaming .part + size verification + atomic replace + temporary retries.
-    download(url, target, size=size, timeout=30,
+    download(url, target, size=size, timeout=30, allowed_domains=OFFICIAL_DOMAINS,
              progress=(lambda done, total: progress(done, total)) if progress else None)
     return target

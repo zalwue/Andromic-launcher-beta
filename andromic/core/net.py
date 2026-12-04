@@ -33,9 +33,11 @@ import http.client
 import json
 import os
 import socket
+import ssl
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -51,8 +53,37 @@ HEADERS = {"User-Agent": f"AndromicLauncher/{__version__}"}
 
 # 64 KiB chunks: streaming without loading whole files into RAM.
 CHUNK_SIZE = 64 * 1024
+MAX_JSON_BYTES = 32 * 1024 * 1024
 DEFAULT_TIMEOUT = 90
 DEFAULT_RETRIES = 3
+
+
+def strict_ssl_context() -> ssl.SSLContext:
+    """Return an SSL context with strict certificate and hostname verification."""
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = True
+    ctx.verify_mode = ssl.CERT_REQUIRED
+    try:
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    except AttributeError:
+        pass
+    return ctx
+
+
+def validate_url(url: str, allow_local: bool = True, allowed_domains=None) -> str:
+    """Validate URL scheme (HTTPS) and optional domain allowlist."""
+    parsed = urllib.parse.urlparse(str(url or "").strip())
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").lower()
+    if scheme not in ("https", "http") or not host:
+        raise ValueError(f"Invalid or unsupported URL: {url}")
+    is_local = host in ("127.0.0.1", "localhost", "::1")
+    if scheme == "http" and not (allow_local and is_local):
+        raise ValueError(f"Insecure HTTP URL blocked (HTTPS required): {url}")
+    if allowed_domains is not None and not (allow_local and is_local):
+        if not any(host == d or host.endswith("." + d) for d in allowed_domains):
+            raise ValueError(f"Untrusted URL domain: {host}")
+    return url
 
 # ---------------------------------------------------------------------------
 # Concurrency modes
@@ -357,26 +388,34 @@ class _ProgressTracker:
 # HTTP helpers (unchanged signatures, kept for compatibility)
 # ---------------------------------------------------------------------------
 
-def http_get(url: str, timeout: int = 40) -> bytes:
+def http_get(url: str, timeout: int = 40, allowed_domains=None,
+             max_bytes: int = MAX_JSON_BYTES) -> bytes:
+    validate_url(url, allow_local=True, allowed_domains=allowed_domains)
     req = urllib.request.Request(url, headers=HEADERS)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read()
+    with urllib.request.urlopen(req, timeout=timeout, context=strict_ssl_context()) as resp:
+        data = resp.read(max_bytes + 1)
+        if len(data) > max_bytes:
+            raise DownloadError(f"Response exceeded maximum allowed size ({max_bytes} bytes)")
+        return data
 
 
-def get_json(url: str):
-    return json.loads(http_get(url).decode("utf-8"))
+def get_json(url: str, timeout: int = 40, allowed_domains=None):
+    return json.loads(http_get(url, timeout=timeout, allowed_domains=allowed_domains).decode("utf-8"))
 
 
-def post_json(url: str, payload: dict, timeout: int = 30):
+def post_json(url: str, payload: dict, timeout: int = 30, allowed_domains=None):
     """POST a JSON document and decode the JSON response."""
+    validate_url(url, allow_local=True, allowed_domains=allowed_domains)
     body = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
         url, data=body,
         headers={**HEADERS, "Content-Type": "application/json", "Accept": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=timeout) as response:
-        raw = response.read()
+    with urllib.request.urlopen(req, timeout=timeout, context=strict_ssl_context()) as response:
+        raw = response.read(MAX_JSON_BYTES + 1)
+        if len(raw) > MAX_JSON_BYTES:
+            raise DownloadError("Response exceeded maximum allowed size")
     if not raw:
         return {}
     return json.loads(raw.decode("utf-8"))
@@ -401,13 +440,16 @@ def _file_digest(path: Path, algorithm: str = "sha1") -> str:
     return digest.hexdigest()
 
 
-def _already_valid(dest: Path, sha1: Optional[str], size: Optional[int]) -> bool:
+def _already_valid(dest: Path, sha1: Optional[str], size: Optional[int],
+                   sha256: Optional[str] = None) -> bool:
     try:
         if not dest.is_file():
             return False
         if size is not None and dest.stat().st_size != size:
             return False
         if sha1 and _file_digest(dest, "sha1") != sha1.lower():
+            return False
+        if sha256 and _file_digest(dest, "sha256") != sha256.lower():
             return False
     except OSError:
         return False
@@ -439,11 +481,13 @@ def _sleep_backoff(seconds: float, token: Optional[CancelToken]) -> None:
 
 
 def _stream_once(url: str, part: Path, token: Optional[CancelToken],
-                 on_bytes: Callable[[int], None], timeout: int) -> None:
+                 on_bytes: Callable[[int], None], timeout: int,
+                 allowed_domains=None) -> None:
     """Single attempt: stream ``url`` into ``part`` (truncating it)."""
+    validate_url(url, allow_local=True, allowed_domains=allowed_domains)
     request = urllib.request.Request(url, headers=HEADERS)
     part.parent.mkdir(parents=True, exist_ok=True)
-    with urllib.request.urlopen(request, timeout=timeout) as response, \
+    with urllib.request.urlopen(request, timeout=timeout, context=strict_ssl_context()) as response, \
             part.open("wb") as out:
         while True:
             if token is not None:
@@ -462,7 +506,8 @@ def download(url, dest, sha1=None, size=None, retries=DEFAULT_RETRIES,
              progress: Optional[Callable[[int, int], None]] = None,
              sha256: Optional[str] = None,
              timeout: int = DEFAULT_TIMEOUT,
-             chunk_size: int = CHUNK_SIZE) -> Path:
+             chunk_size: int = CHUNK_SIZE,
+             allowed_domains=None) -> Path:
     """Download ``url`` to ``dest`` with streaming, verification and atomic rename.
 
     ``sha1``/``size``: when provided, the downloaded ``.part`` file must match
@@ -479,7 +524,8 @@ def download(url, dest, sha1=None, size=None, retries=DEFAULT_RETRIES,
         token.raise_if_cancelled()
 
     # Never overwrite a correctly downloaded file without necessity.
-    if _already_valid(dest, sha1, size):
+    validate_url(url, allow_local=True, allowed_domains=allowed_domains)
+    if _already_valid(dest, sha1, size, sha256):
         return dest
 
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -500,7 +546,7 @@ def download(url, dest, sha1=None, size=None, retries=DEFAULT_RETRIES,
                     except Exception:
                         pass
 
-            _stream_once(url, part, token, _on_bytes, timeout)
+            _stream_once(url, part, token, _on_bytes, timeout, allowed_domains=allowed_domains)
             if token is not None:
                 token.raise_if_cancelled()
             actual_size = part.stat().st_size
